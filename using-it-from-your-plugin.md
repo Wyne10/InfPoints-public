@@ -139,6 +139,17 @@ An idempotency key makes a request safe to retry. If a web store's delivery time
 
 `isApplied()` is `true` for `SUCCESS` and `DUPLICATE`.
 
+### Messaging the player
+
+Only the `Player` overloads message anyone. To send the same messages after `async()` or `execute`, pass the request and its result to `sendTransactionMessages`. It can be called from any thread, skips players who are offline, and stays silent for statuses other than `SUCCESS` and `INSUFFICIENT_FUNDS`:
+
+```java
+TransactionRequest request = TransactionRequest.subtract(player.getUniqueId(), 100);
+
+coins.async().execute(request).thenAccept(result ->
+        IPApi.getInstance().sendTransactionMessages(coins, request, result));
+```
+
 ## Reading the history
 
 For points where `supportsHistory()` is `true`:

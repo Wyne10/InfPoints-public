@@ -177,27 +177,25 @@ public final class PointHandle implements Point {
 
     @Override
     public boolean add(@NotNull Player player, double amount) {
-        TransactionResult result = execute(TransactionRequest.add(player.getUniqueId(), amount));
-        if (result.status() == Status.SUCCESS)
-            Messages.send(player, "info-balance-add", Messages.key(this), Messages.amount(this, result.amount()));
+        TransactionRequest request = TransactionRequest.add(player.getUniqueId(), amount);
+        TransactionResult result = execute(request);
+        Messages.sendTransaction(this, request, result);
         return result.isApplied();
     }
 
     @Override
     public boolean subtract(@NotNull Player player, double amount) {
-        TransactionResult result = execute(TransactionRequest.subtract(player.getUniqueId(), amount));
-        if (result.status() == Status.SUCCESS)
-            Messages.send(player, "info-balance-sub", Messages.key(this), Messages.amount(this, result.amount()));
-        else if (result.status() == Status.INSUFFICIENT_FUNDS)
-            Messages.send(player, "error-insufficient-funds", Messages.key(this));
+        TransactionRequest request = TransactionRequest.subtract(player.getUniqueId(), amount);
+        TransactionResult result = execute(request);
+        Messages.sendTransaction(this, request, result);
         return result.isApplied();
     }
 
     @Override
     public boolean set(@NotNull Player player, double amount) {
-        TransactionResult result = execute(TransactionRequest.set(player.getUniqueId(), amount));
-        if (result.status() == Status.SUCCESS)
-            Messages.send(player, "info-balance-set", Messages.key(this), Messages.amount(this, result.amount()));
+        TransactionRequest request = TransactionRequest.set(player.getUniqueId(), amount);
+        TransactionResult result = execute(request);
+        Messages.sendTransaction(this, request, result);
         return result.isApplied();
     }
 
@@ -205,13 +203,9 @@ public final class PointHandle implements Point {
     public boolean transfer(@NotNull Player sender, @NotNull Player receiver, double amount) {
         if (sender.getUniqueId().equals(receiver.getUniqueId()))
             return false;
-        TransactionResult result = execute(TransactionRequest.transfer(sender.getUniqueId(), receiver.getUniqueId(), amount));
-        if (result.status() == Status.SUCCESS) {
-            Messages.sendAbout(sender, receiver, "success-point-pay", Messages.key(this), Messages.amount(this, result.amount()), Messages.playerName(receiver));
-            Messages.sendAbout(receiver, sender, "info-point-receive", Messages.key(this), Messages.amount(this, result.amount()), Messages.playerName(sender));
-        } else if (result.status() == Status.INSUFFICIENT_FUNDS) {
-            Messages.send(sender, "error-insufficient-funds", Messages.key(this));
-        }
+        TransactionRequest request = TransactionRequest.transfer(sender.getUniqueId(), receiver.getUniqueId(), amount);
+        TransactionResult result = execute(request);
+        Messages.sendTransaction(this, request, result);
         return result.isApplied();
     }
 

@@ -7,7 +7,10 @@ import me.wyne.infpoints.api.IPApi;
 import me.wyne.infpoints.api.Point;
 import me.wyne.infpoints.api.PointApi;
 import me.wyne.infpoints.api.PointProvider;
+import me.wyne.infpoints.api.transaction.TransactionRequest;
+import me.wyne.infpoints.api.transaction.TransactionResult;
 import me.wyne.infpoints.point.PointManager;
+import me.wyne.infpoints.point.TransactionExecutor;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -22,11 +25,13 @@ public final class InfPointsApi implements PointApi, Terminable {
 
     private final InfPoints plugin;
     private final PointManager points;
+    private final TransactionExecutor executor;
 
     @Inject
-    public InfPointsApi(InfPoints plugin, PointManager points) {
+    public InfPointsApi(InfPoints plugin, PointManager points, TransactionExecutor executor) {
         this.plugin = plugin;
         this.points = points;
+        this.executor = executor;
         Bukkit.getServicesManager().register(PointApi.class, this, plugin, ServicePriority.Normal);
         IPApi.setInstance(this);
         plugin.bind(this);
@@ -55,6 +60,11 @@ public final class InfPointsApi implements PointApi, Terminable {
     @Override
     public @NotNull Collection<Point> getPoints() {
         return points.getPoints();
+    }
+
+    @Override
+    public void sendTransactionMessages(@NotNull Point point, @NotNull TransactionRequest request, @NotNull TransactionResult result) {
+        executor.runOnMainThread(() -> Messages.sendTransaction(point, request, result));
     }
 
     @Override
