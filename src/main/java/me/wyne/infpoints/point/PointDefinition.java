@@ -6,15 +6,17 @@ import me.wyne.infpoints.api.PointStorageType;
 import me.wyne.infpoints.api.config.CommandConfig;
 import me.wyne.infpoints.api.config.PointConfig;
 import me.wyne.infpoints.api.config.VisualConfig;
+import me.wyne.infpoints.storage.SqlConnectionConfig;
 import org.bukkit.configuration.ConfigurationSection;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.text.DecimalFormat;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
 public record PointDefinition(@NotNull PointConfig config, @NotNull VisualConfig visualConfig, @NotNull CommandConfig commandConfig,
-                              long defaultUnits) {
+                              long defaultUnits, @Nullable SqlConnectionConfig sqlConfig) {
 
     public static final int DEFAULT_DECIMALS = 2;
 
@@ -83,6 +85,21 @@ public record PointDefinition(@NotNull PointConfig config, @NotNull VisualConfig
                 throw new IllegalArgumentException("Invalid 'decimalFormat' '" + decimalFormat + "'");
             }
 
+            SqlConnectionConfig sqlConfig = null;
+            if (config.contains("sql") && config.get("sql") != null) {
+                ConfigurationSection sqlSection = config.getConfigurationSection("sql");
+                if (sqlSection == null) {
+                    if (type == PointStorageType.SQL)
+                        throw new IllegalArgumentException("'sql' must be a configuration section");
+                    InfPoints.logger().warn("Point '{}' ignores 'sql', only SQL points use it", key);
+                } else if (type != PointStorageType.SQL) {
+                    if (!SqlConnectionConfig.isBlank(sqlSection))
+                        InfPoints.logger().warn("Point '{}' ignores 'sql', only SQL points use it", key);
+                } else {
+                    sqlConfig = SqlConnectionConfig.fromSection(sqlSection);
+                }
+            }
+
             return new PointDefinition(
                     new PointConfig(key, type, Amounts.toAmount(defaultUnits, decimals), decimals),
                     new VisualConfig(
@@ -98,7 +115,8 @@ public record PointDefinition(@NotNull PointConfig config, @NotNull VisualConfig
                             config.getString("balanceCommand"),
                             config.getStringList("balanceAliases")
                     ),
-                    defaultUnits
+                    defaultUnits,
+                    sqlConfig
             );
         }
 

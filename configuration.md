@@ -18,7 +18,7 @@ serializer: MINI_MESSAGE
 logLevel: INFO
 
 storage:
-  # Prefix of the tables InfPoints creates in the ConnectionSource database
+  # Prefix of the tables InfPoints creates in SQL databases
   tablePrefix: 'infpoints_'
   # Name of this server, stored with every transaction
   serverName: 'server'
@@ -32,6 +32,14 @@ storage:
   shutdownTimeoutSeconds: 30
   # Milliseconds another thread waits for the main thread to change a PDC, LEVEL or EXP balance
   mainThreadTimeoutMillis: 5000
+
+sql:
+  # JDBC URL for SQL points instead of the primary ConnectionSource pool, leave empty to use the primary pool
+  jdbcUrl: ''
+  # Database username for the custom SQL connection
+  username: ''
+  # Database password for the custom SQL connection
+  password: ''
 
 cache:
   # Seconds after which a cached SQL balance is refreshed in the background, 0 reads the database on every request
@@ -78,8 +86,20 @@ These settings apply to SQL points, apart from `threads`, `shutdownTimeoutSecond
 | `mainThreadTimeoutMillis` | PDC, LEVEL and EXP balances can only change on the main thread. A call from another thread waits this long for its turn, and is cancelled if it hasn't started by then.     |
 
 {% hint style="info" %}
-After the database has failed three times in a row, SQL points stop trying for ten seconds and fail straight away. A dead database costs the server one short wait, not one per operation.
+After a database has failed three times in a row, SQL points using it stop trying for ten seconds and fail straight away. A dead database costs the server one short wait, not one per operation.
 {% endhint %}
+
+## SQL
+
+Optional database connection for SQL points, opened as a secondary pool through ConnectionSource 2.2.0+. Leave `jdbcUrl` empty to use the primary ConnectionSource pool instead.
+
+| Key        | What it does                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------------- |
+| `jdbcUrl`  | JDBC URL of the database to use instead of the primary ConnectionSource pool. Leave empty to use primary. |
+| `username` | Database username for the custom SQL connection.                                                         |
+| `password` | Database password for the custom SQL connection.                                                         |
+
+Individual SQL points can override these settings with their own `sql` section—see [Defining points](defining-points.md). Points sharing the same `jdbcUrl`, `username` and `password` share one connection pool. JDBC drivers are still managed by ConnectionSource.
 
 ## Cache
 

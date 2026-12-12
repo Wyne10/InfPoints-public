@@ -64,18 +64,22 @@ public final class LedgerDatabase implements AutoCloseable {
     private static final String LEGACY_TABLE_KEY = "migration.legacy-sql.";
     private static final String LEGACY_JSON_KEY = "migration.legacy-json.";
 
-    private final Supplier<@Nullable ConnectionSource> sources;
+    private final SourceResolver sources;
     private final Supplier<LedgerSettings> settings;
     private final BooleanSupplier mainThread;
     private final Supplier<Logger> logger;
     private final LegacyImports legacyImports;
-    private final CircuitBreaker breaker = new CircuitBreaker(3, Duration.ofSeconds(10));
     private final ExecutorService connectionExecutor;
+    private final Map<ConnectionSource, Context> contexts = new ConcurrentHashMap<>();
     private final Set<Object> prepared = ConcurrentHashMap.newKeySet();
     private final Object preparationLock = new Object();
-    private volatile @Nullable Context context;
 
-    public LedgerDatabase(@NotNull Supplier<@Nullable ConnectionSource> sources, @NotNull Supplier<LedgerSettings> settings,
+    @FunctionalInterface
+    public interface SourceResolver {
+        @Nullable ConnectionSource resolve(@NotNull PointDefinition definition) throws StorageException;
+    }
+
+    public LedgerDatabase(@NotNull SourceResolver sources, @NotNull Supplier<LedgerSettings> settings,
                           @NotNull BooleanSupplier mainThread, @NotNull Supplier<Logger> logger, @NotNull LegacyImports legacyImports) {
         this.sources = sources;
         this.settings = settings;
@@ -89,7 +93,7 @@ public final class LedgerDatabase implements AutoCloseable {
         });
     }
 
-    private record Context(ConnectionSource source, LedgerSettings settings, LedgerSql sql) {}
+    private record Context(ConnectionSource source, LedgerSettings settings, LedgerSql sql, CircuitBreaker breaker) {}
 
     private record PreparedSchema(ConnectionSource source, String prefix) {}
 
@@ -106,24 +110,24 @@ public final class LedgerDatabase implements AutoCloseable {
 
 
     public void prepare(@NotNull PointDefinition definition) throws StorageException {
-        ensurePrepared(context(), definition);
+        ensurePrepared(context(definition), definition);
     }
 
     public long balance(@NotNull PointDefinition definition, @NotNull UUID player) throws StorageException {
-        Context context = context();
+        Context context = context(definition);
         ensurePrepared(context, definition);
         try (LedgerSession session = open(context)) {
             OptionalLong balance = selectBalance(session, context, definition.key(), player);
             session.commit();
-            breaker.recordSuccess();
+            context.breaker().recordSuccess();
             return balance.orElse(definition.defaultUnits());
         } catch (SQLException e) {
-            throw translate(e, "read a balance of point '" + definition.key() + "'");
+            throw translate(context, e, "read a balance of point '" + definition.key() + "'");
         }
     }
 
     public @NotNull Map<UUID, Long> balances(@NotNull PointDefinition definition, int offset, int limit) throws StorageException {
-        Context context = context();
+        Context context = context(definition);
         ensurePrepared(context, definition);
         try (LedgerSession session = open(context)) {
             Map<UUID, Long> balances = new LinkedHashMap<>();
@@ -137,15 +141,15 @@ public final class LedgerDatabase implements AutoCloseable {
                 }
             }
             session.commit();
-            breaker.recordSuccess();
+            context.breaker().recordSuccess();
             return balances;
         } catch (SQLException e) {
-            throw translate(e, "read the balances of point '" + definition.key() + "'");
+            throw translate(context, e, "read the balances of point '" + definition.key() + "'");
         }
     }
 
     public @NotNull StorageResult apply(@NotNull PointDefinition definition, @NotNull Mutation mutation) throws StorageException {
-        Context context = context();
+        Context context = context(definition);
         ensurePrepared(context, definition);
         for (int attempt = 1; ; attempt++) {
             try (LedgerSession session = open(context)) {
@@ -159,7 +163,7 @@ public final class LedgerDatabase implements AutoCloseable {
                 if (mutation.receiver() != null)
                     ensureAccount(session, context, definition, mutation.receiver());
                 StorageResult result = applyInTransaction(session, context, definition, mutation);
-                breaker.recordSuccess();
+                context.breaker().recordSuccess();
                 return result;
             } catch (SQLException e) {
                 if (isRetryable(e) && attempt < MAX_ATTEMPTS) {
@@ -171,13 +175,13 @@ public final class LedgerDatabase implements AutoCloseable {
                     if (duplicate != null)
                         return duplicate;
                 }
-                throw translate(e, "apply " + mutation.operation() + " to point '" + definition.key() + "'");
+                throw translate(context, e, "apply " + mutation.operation() + " to point '" + definition.key() + "'");
             }
         }
     }
 
     public @NotNull List<LedgerEntry> history(@NotNull PointDefinition definition, @NotNull UUID player, int offset, int limit) throws StorageException {
-        Context context = context();
+        Context context = context(definition);
         ensurePrepared(context, definition);
         try (LedgerSession session = open(context); PreparedStatement statement = session.prepare(context.sql().selectHistory)) {
             statement.setString(1, definition.key());
@@ -186,30 +190,30 @@ public final class LedgerDatabase implements AutoCloseable {
             statement.setInt(4, Math.max(0, offset));
             List<LedgerEntry> entries = readEntries(statement);
             session.commit();
-            breaker.recordSuccess();
+            context.breaker().recordSuccess();
             return entries;
         } catch (SQLException e) {
-            throw translate(e, "read the history of point '" + definition.key() + "'");
+            throw translate(context, e, "read the history of point '" + definition.key() + "'");
         }
     }
 
     public @NotNull Optional<LedgerEntry> transaction(@NotNull PointDefinition definition, long id) throws StorageException {
-        Context context = context();
+        Context context = context(definition);
         ensurePrepared(context, definition);
         try (LedgerSession session = open(context); PreparedStatement statement = session.prepare(context.sql().selectEntry)) {
             statement.setString(1, definition.key());
             statement.setLong(2, id);
             List<LedgerEntry> entries = readEntries(statement);
             session.commit();
-            breaker.recordSuccess();
+            context.breaker().recordSuccess();
             return entries.stream().findFirst();
         } catch (SQLException e) {
-            throw translate(e, "read a transaction of point '" + definition.key() + "'");
+            throw translate(context, e, "read a transaction of point '" + definition.key() + "'");
         }
     }
 
     public @NotNull AuditReport audit(@NotNull PointDefinition definition, @Nullable UUID player) throws StorageException {
-        Context context = context();
+        Context context = context(definition);
         ensurePrepared(context, definition);
         LedgerSql sql = context.sql();
         try (LedgerSession session = open(context)) {
@@ -233,11 +237,17 @@ public final class LedgerDatabase implements AutoCloseable {
                 }
             }
             session.commit();
-            breaker.recordSuccess();
+            context.breaker().recordSuccess();
             return new AuditReport(checked, mismatches);
         } catch (SQLException e) {
-            throw translate(e, "audit point '" + definition.key() + "'");
+            throw translate(context, e, "audit point '" + definition.key() + "'");
         }
+    }
+
+    public void evict(@NotNull ConnectionSource source) {
+        contexts.remove(source);
+        prepared.removeIf(entry -> (entry instanceof PreparedSchema schema && schema.source() == source)
+                || (entry instanceof PreparedPoint point && point.source() == source));
     }
 
     @Override
@@ -400,9 +410,9 @@ public final class LedgerDatabase implements AutoCloseable {
                     importLegacyTable(session, context, definition);
                     importLegacyJson(session, context, definition);
                 }
-                breaker.recordSuccess();
+                context.breaker().recordSuccess();
             } catch (SQLException e) {
-                throw translate(e, "prepare point '" + definition.key() + "'");
+                throw translate(context, e, "prepare point '" + definition.key() + "'");
             }
             prepared.add(preparedPoint);
         }
@@ -789,21 +799,27 @@ public final class LedgerDatabase implements AutoCloseable {
         return value == null ? null : UUID.fromString(value);
     }
 
-    private Context context() throws StorageUnavailableException {
-        ConnectionSource source = sources.get();
+    private Context context(PointDefinition definition) throws StorageException {
+        ConnectionSource source = sources.resolve(definition);
         if (source == null)
             throw new StorageUnavailableException("ConnectionSource has no active connection pool");
         LedgerSettings current = settings.get();
-        Context cached = context;
-        if (cached != null && cached.source() == source && cached.settings().equals(current))
+        Context cached = contexts.get(source);
+        if (cached != null && cached.settings().equals(current))
             return cached;
-        Context created = new Context(source, current, new LedgerSql(source.getDatabaseType(), current.tablePrefix()));
-        context = created;
-        return created;
+        return contexts.compute(source, (key, existing) -> {
+            if (existing != null && existing.settings().equals(current))
+                return existing;
+            CircuitBreaker breaker = existing != null ? existing.breaker() : new CircuitBreaker(3, Duration.ofSeconds(10));
+            LedgerSql sql = existing != null && existing.settings().tablePrefix().equals(current.tablePrefix())
+                    ? existing.sql()
+                    : new LedgerSql(source.getDatabaseType(), current.tablePrefix());
+            return new Context(source, current, sql, breaker);
+        });
     }
 
     private LedgerSession open(Context context) throws SQLException, StorageUnavailableException {
-        breaker.check();
+        context.breaker().check();
         LedgerSettings settings = context.settings();
         int waitMillis = mainThread.getAsBoolean()
                 ? settings.syncWaitMillis()
@@ -831,8 +847,8 @@ public final class LedgerDatabase implements AutoCloseable {
             return future.get(waitMillis, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             releaseWhenAcquired(context.source(), future);
-            if (breaker.recordFailure())
-                logConnectionPause();
+            if (context.breaker().recordFailure())
+                logConnectionPause(context.breaker());
             throw new StorageUnavailableException("Timed out after " + waitMillis + " ms waiting for a database connection");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -857,24 +873,27 @@ public final class LedgerDatabase implements AutoCloseable {
         }
     }
 
-    private StorageException translate(SQLException exception, String action) {
+    private StorageException translate(Context context, SQLException exception, String action) {
         if (isConnectionFailure(exception)) {
-            if (breaker.recordFailure())
-                logConnectionPause();
+            if (context.breaker().recordFailure())
+                logConnectionPause(context.breaker());
             return new StorageUnavailableException("Couldn't " + action + ": " + exception.getMessage(), exception);
         }
         return new StorageException("Couldn't " + action, exception);
     }
 
-    private void logConnectionPause() {
+    private void logConnectionPause(CircuitBreaker breaker) {
         logger.get().warn("Database connections keep failing, InfPoints pauses database access for {} seconds", breaker.cooldownSeconds());
     }
 
     private static boolean isConnectionFailure(SQLException exception) {
-        String state = exception.getSQLState();
-        return exception instanceof SQLTransientConnectionException
-                || exception instanceof SQLNonTransientConnectionException
-                || (state != null && state.startsWith("08"));
+        for (Throwable current = exception; current != null; current = current.getCause()) {
+            if (current instanceof SQLTransientConnectionException || current instanceof SQLNonTransientConnectionException)
+                return true;
+            if (current instanceof SQLException sql && sql.getSQLState() != null && sql.getSQLState().startsWith("08"))
+                return true;
+        }
+        return false;
     }
 
     private static boolean isRetryable(SQLException exception) {

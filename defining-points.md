@@ -26,6 +26,12 @@ payCommand: 'pay'
 payAliases: []
 balanceCommand: 'balance'
 balanceAliases: ['bal']
+
+# Optional, SQL points only: use a dedicated database instead of config.yml's 'sql' section / primary pool
+#sql:
+#  jdbcUrl: ''
+#  username: ''
+#  password: ''
 ```
 
 | Key              | What it does                                                                                                                                                                                                                   |
@@ -42,6 +48,7 @@ balanceAliases: ['bal']
 | `payAliases`     | Aliases for the pay command.                                                                                                                                                                                                   |
 | `balanceCommand` | Name of a personal balance command for this point, such as `balance`. Leave empty to register none.                                                                                                                            |
 | `balanceAliases` | Aliases for the balance command.                                                                                                                                                                                               |
+| `sql`            | Optional (`SQL` points only). Dedicated database credentials (`jdbcUrl`, `username`, `password`) opened via ConnectionSource 2.2.0+, overriding `config.yml`'s `sql` section and the primary ConnectionSource pool.             |
 
 A key may contain letters, digits and `-`, up to 64 characters. It can't contain `_`, which is what separates the key from the rest of a placeholder.
 
@@ -57,7 +64,7 @@ The personal commands are shortcuts: `/pay Steve 10` does the same as `/points p
 | `LEVEL`  | The player's vanilla experience level     | No      | No            | No              |
 | `EXP`    | The player's vanilla experience points    | No      | No            | No              |
 
-* **`SQL`** is the one to use for anything players earn, buy, or would miss. It requires [ConnectionSource](https://github.com/Wyne10/ConnectionSource-public) 2.0.0 to be installed and configured; without it the point loads as unavailable and every operation on it fails.
+* **`SQL`** is the one to use for anything players earn, buy, or would miss. It requires [ConnectionSource](https://github.com/Wyne10/ConnectionSource-public) 2.0.0+ to be installed and configured (2.2.0+ when using a custom `sql` section in `config.yml` or per point); without it the point loads as unavailable and every operation on it fails.
 * **`MEMORY`** keeps balances until the server stops. They survive `/points reload` as long as the point's type and decimals don't change. Useful for event scores and tests.
 * **`PDC`** stores the balance inside the player's own data file, so it follows the player's world data and needs no database. Only online players can be read or changed.
 * **`LEVEL`** and **`EXP`** make vanilla experience a point, so other plugins can charge levels through the same API. Balances are always whole numbers, and `decimals` and `defaultBalance` are ignored. Only the first point of each type is used. Vanilla experience changes—killing mobs, enchanting—fire the same point events as any other change, so listeners can cancel or change them.

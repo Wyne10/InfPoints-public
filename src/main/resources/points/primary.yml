@@ -35,3 +35,9 @@ payCommand: 'pay'
 payAliases: []
 balanceCommand: 'balance'
 balanceAliases: []
+
+# Optional SQL connection for this point (SQL type only), overrides config.yml's 'sql' section and the primary ConnectionSource pool
+#sql:
+#  jdbcUrl: ''
+#  username: ''
+#  password: ''

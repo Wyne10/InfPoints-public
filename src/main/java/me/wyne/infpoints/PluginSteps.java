@@ -88,14 +88,21 @@ public final class PluginSteps {
                     config.set("vault.enabled", enabled);
                     config.set("vault.point", point);
                 }
+                if (config.isConfigurationSection("sql")) {
+                    String driver = config.getString("sql.driver");
+                    if (driver != null && !driver.isBlank() && !driver.equalsIgnoreCase("NONE"))
+                        InfPoints.logger().warn("The 'sql.driver' setting is no longer used, configure JDBC drivers in ConnectionSource");
+                    config.set("sql.driver", null);
+                    // InfPoints 2.x shipped with a placeholder jdbcUrl and an empty username; clear it so unconfigured setups use the primary pool
+                    if (config.getString("sql.username", "").isBlank())
+                        config.set("sql.jdbcUrl", "");
+                }
                 config.set("regenerate", true);
                 plugin.saveConfig();
                 plugin.reloadConfig();
                 plugin.getConfig().setDefaults(InfPoints.EMPTY_CONFIGURATION);
                 InfPoints.logger().info("Updated the InfPoints 2.x config.yml, the original was saved as backups/config-2.x.yml");
             }
-            if (plugin.getConfig().isConfigurationSection("sql"))
-                InfPoints.logger().warn("The 'sql' section is no longer used, SQL points use the ConnectionSource database. Remove the section from config.yml");
         }
     }
 

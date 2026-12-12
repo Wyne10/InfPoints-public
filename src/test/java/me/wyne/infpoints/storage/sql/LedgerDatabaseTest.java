@@ -360,10 +360,45 @@ class LedgerDatabaseTest {
 
     @Test
     void missingConnectionPoolIsUnavailable() {
-        LedgerDatabase ledger = new LedgerDatabase(() -> null, () -> SETTINGS, () -> false, () -> LOGGER, LegacyImports.NONE);
+        LedgerDatabase ledger = new LedgerDatabase(definition -> null, () -> SETTINGS, () -> false, () -> LOGGER, LegacyImports.NONE);
         resources.add(ledger);
         PointDefinition point = definition("coins", PointStorageType.SQL, 0, 0);
         assertThrows(StorageUnavailableException.class, () -> ledger.apply(point, add(alice, 1)));
+    }
+
+    @Test
+    void routesPointsToSeparateDatabases() throws Exception {
+        DataSourceConnectionSource primary = database("");
+        DataSourceConnectionSource secondary = database(";MODE=MySQL");
+        LedgerDatabase ledger = new LedgerDatabase(
+                definition -> definition.key().equals("gems") ? secondary : primary,
+                () -> SETTINGS,
+                () -> false,
+                () -> LOGGER,
+                LegacyImports.NONE
+        );
+        resources.add(ledger);
+
+        PointDefinition coins = definition("coins", PointStorageType.SQL, 10, 0);
+        PointDefinition gems = definition("gems", PointStorageType.SQL, 50, 0);
+
+        ledger.apply(coins, add(alice, 25));
+        ledger.apply(gems, add(alice, 5));
+
+        assertEquals(35, ledger.balance(coins, alice));
+        assertEquals(55, ledger.balance(gems, alice));
+
+        LedgerDatabase primaryOnly = ledger(primary, LegacyImports.NONE);
+        LedgerDatabase secondaryOnly = ledger(secondary, LegacyImports.NONE);
+        assertEquals(35, primaryOnly.balance(coins, alice));
+        assertEquals(50, primaryOnly.balance(gems, alice));
+        assertEquals(55, secondaryOnly.balance(gems, alice));
+        assertEquals(10, secondaryOnly.balance(coins, alice));
+
+        ledger.evict(secondary);
+        assertEquals(55, ledger.balance(gems, alice));
+        assertTrue(ledger.audit(coins, null).mismatches().isEmpty());
+        assertTrue(ledger.audit(gems, null).mismatches().isEmpty());
     }
 
     private DataSourceConnectionSource database(String mode) throws SQLException {
@@ -377,7 +412,7 @@ class LedgerDatabaseTest {
     }
 
     private LedgerDatabase ledger(DataSourceConnectionSource source, LegacyImports imports) {
-        LedgerDatabase ledger = new LedgerDatabase(() -> source, () -> SETTINGS, () -> false, () -> LOGGER, imports);
+        LedgerDatabase ledger = new LedgerDatabase(definition -> source, () -> SETTINGS, () -> false, () -> LOGGER, imports);
         resources.add(ledger);
         return ledger;
     }

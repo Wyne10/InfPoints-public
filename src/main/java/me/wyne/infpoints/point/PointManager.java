@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -63,7 +64,8 @@ public final class PointManager implements PointProvider, Loadable {
             PointState state = storages.create(definition, previous);
             if (!state.available())
                 InfPoints.logger().error("Point '{}' is unavailable: {}", definition.key(), state.unavailableReason());
-            if (previous == null || previous.definition().type() != definition.type() || previous.definition().decimals() != definition.decimals())
+            if (previous == null || previous.definition().type() != definition.type() || previous.definition().decimals() != definition.decimals()
+                    || !Objects.equals(previous.sqlConfig(), state.sqlConfig()))
                 cache.invalidate(definition.key());
             PointHandle handle = existing;
             if (handle == null) {
@@ -82,6 +84,10 @@ public final class PointManager implements PointProvider, Loadable {
             cache.invalidate(handle.getKey());
         }
         handles = Collections.unmodifiableMap(active);
+        storages.retain(active.values().stream()
+                .filter(PointHandle::isAvailable)
+                .map(handle -> handle.state().definition())
+                .toList());
         InfPoints.logger().info("Loaded {} points: {}", active.size(), String.join(", ", active.keySet()));
         if (cache.isEnabled() && cache.isPreloadEnabled())
             active.values().stream().filter(handle -> cache.isEmpty(handle.getKey())).forEach(PointHandle::preloadAll);

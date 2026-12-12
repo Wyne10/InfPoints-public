@@ -8,6 +8,8 @@ import me.wyne.infpoints.point.PointState;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collection;
+
 @Singleton
 public final class StorageFactory {
 
@@ -26,12 +28,16 @@ public final class StorageFactory {
 
     public @NotNull PointState create(@NotNull PointDefinition definition, @Nullable PointState previous) {
         return switch (definition.type()) {
-            case MEMORY -> new PointState(definition, memory(definition, previous), null);
-            case PDC -> new PointState(definition, pdc, pdc.validate(definition));
-            case LEVEL -> new PointState(definition, level, null);
-            case EXP -> new PointState(definition, exp, null);
-            case SQL -> new PointState(definition, sql, sql.prepare(definition));
+            case MEMORY -> new PointState(definition, memory(definition, previous), null, null);
+            case PDC -> new PointState(definition, pdc, pdc.validate(definition), null);
+            case LEVEL -> new PointState(definition, level, null, null);
+            case EXP -> new PointState(definition, exp, null, null);
+            case SQL -> new PointState(definition, sql, sql.prepare(definition), sql.connectionConfig(definition));
         };
+    }
+
+    public void retain(@NotNull Collection<PointDefinition> definitions) {
+        sql.retain(definitions);
     }
 
     // Memory balances survive a reload as long as they can still be read the same way

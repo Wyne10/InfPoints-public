@@ -174,6 +174,10 @@ public final class TransactionExecutor implements Terminable {
         }
     }
 
+    public int threadCount() {
+        return Math.max(1, threads);
+    }
+
     @Override
     public boolean isClosed() {
         return closed;
@@ -187,7 +191,7 @@ public final class TransactionExecutor implements Terminable {
             if (closed)
                 throw new RejectedExecutionException("InfPoints is shutting down");
             if (workers == null) {
-                int count = Math.max(1, threads);
+                int count = threadCount();
                 ThreadPoolExecutor[] created = new ThreadPoolExecutor[count];
                 for (int i = 0; i < count; i++) {
                     String name = "InfPoints Worker #" + i;

@@ -66,7 +66,7 @@ tasks {
             github("ViaVersion", "ViaVersion", viaVersion, "ViaVersion-$viaVersion.jar")
             github("ViaVersion", "ViaBackwards", viaVersion, "ViaBackwards-$viaVersion.jar")
             github("CommandAPI", "CommandAPI", commandApiVersion, "CommandAPI-$commandApiVersion.jar")
-            github("Wyne10", "ConnectionSource-public", "2.0.0", "ConnectionSource-2.0.0.jar")
+            github("Wyne10", "ConnectionSource-public", "2.2.0", "ConnectionSource-2.2.0.jar")
         }
         minecraftVersion(minecraftVersion)
     }
